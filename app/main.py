@@ -30,7 +30,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "http://172.29.180.34:5173",   # IP-ga PC-gaaga
+        "http://10.185.98.34:5173",   # IP-ga PC-gaaga
         "http://10.0.2.2:5173",        # Android emulator
         "http://localhost:19001",      # Expo web
         "http://10.184.186.34:19006",  # Expo web dev
