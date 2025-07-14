@@ -1,0 +1,11 @@
+admin_id,admin_name,order_id,status,reason,admin_action_time
+4,Abdirahman Salad Yusuf,14,rejected,Out of stock,2025-07-12 11:19:37
+4,Abdirahman Salad Yusuf,15,approved,,2025-07-12 11:19:29
+4,Abdirahman Salad Yusuf,12,approved,,2025-07-12 10:56:14
+4,Abdirahman Salad Yusuf,13,rejected,Payment issue,2025-07-12 10:56:12
+4,Abdirahman Salad Yusuf,10,rejected,Invalid information,2025-07-12 10:52:54
+4,Abdirahman Salad Yusuf,11,approved,,2025-07-12 10:52:49
+4,Abdirahman Salad Yusuf,8,rejected,This is the time for Closing the company ,2025-07-12 10:46:54
+4,Abdirahman Salad Yusuf,9,approved,,2025-07-12 10:45:53
+4,Abdirahman Salad Yusuf,6,rejected,Payment issue,2025-07-12 09:59:35
+4,Abdirahman Salad Yusuf,7,approved,,2025-07-12 09:59:29

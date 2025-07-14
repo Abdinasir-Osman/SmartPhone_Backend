@@ -7,7 +7,25 @@ class UserCreate(BaseModel):
     full_name: str
     email: EmailStr
     password: str
-    confirm_password: str  # ✅ New field
+    confirm_password: str 
+
+# Superadmin creates admin or superadmin (phone/image required)
+class AdminCreateUser(BaseModel):
+    full_name: str
+    email: EmailStr
+    password: str
+    confirm_password: str 
+    role: str
+    phone: str
+    profile_image: str  
+
+    @validator('role')
+    def validate_role(cls, v):
+        allowed_roles = ['user', 'admin', 'superadmin']
+        if v not in allowed_roles:
+            raise ValueError("Role must be 'user', 'admin', or 'superadmin'")
+        return v
+
 
     @validator('password')
     def validate_password_strength(cls, v):

@@ -21,6 +21,18 @@ def get_db():
     finally:
         db.close()
 
+# ✅ Image Save Utility
+UPLOAD_DIR = "uploads/profiles"
+SysPath(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+
+def save_profile_image(file: UploadFile) -> str:
+    file_ext = file.filename.split(".")[-1]
+    file_name = f"{uuid4().hex}.{file_ext}"
+    file_path = os.path.join(UPLOAD_DIR, file_name)
+    with open(file_path, "wb") as f:
+        f.write(file.file.read())
+    return f"/{UPLOAD_DIR}/{file_name}"  # with leading slash
+
 # ✅ Signup
 @router.post("/signup", response_model=UserResponse)
 def register_user(user: UserCreate, db: Session = Depends(get_db)):
@@ -36,10 +48,6 @@ def login(user: UserLogin, db: Session = Depends(get_db)):
 def get_user_profile(current_user: User = Depends(get_current_user)):
     return current_user
 
-# ✅ Upload Dir
-UPLOAD_DIR = "uploads/profiles"
-SysPath(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
-
 # ✅ Update Profile
 @router.put("/update-profile")
 def update_profile(
@@ -50,7 +58,6 @@ def update_profile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # Check duplicate email
     existing_user = db.query(User).filter(User.email == email, User.id != current_user.id).first()
     if existing_user:
         raise HTTPException(status_code=400, detail="Email already in use")
@@ -63,16 +70,9 @@ def update_profile(
     user.email = email
     user.phone = phone
 
-    # ✅ If new file uploaded
+    # ✅ Save new image if exists
     if file:
-        file_ext = file.filename.split(".")[-1]
-        file_name = f"{uuid4().hex}.{file_ext}"
-        file_path = os.path.join(UPLOAD_DIR, file_name)
-
-        with open(file_path, "wb") as buffer:
-            buffer.write(file.file.read())
-
-        user.profile_image = f"/uploads/profiles/{file_name}"
+        user.profile_image = save_profile_image(file)
 
     db.commit()
     db.refresh(user)
@@ -100,7 +100,6 @@ def change_password(
     if data.new_password != data.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match")
 
-    # ✅ DIB U FETCH garee user ka, si uu session local ugu noqdo
     user = db.query(User).filter(User.id == current_user.id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")

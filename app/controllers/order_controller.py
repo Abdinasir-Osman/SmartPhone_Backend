@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.controllers.notification_controller import (
@@ -140,6 +141,8 @@ def update_order_status(db: Session, order_id: int, status: str, reason: str = N
         raise HTTPException(status_code=400, detail="Invalid status")
 
     order.status = status
+    order.admin_id = current_user.id
+    order.admin_action_time = datetime.utcnow()
     refund = False
 
     if status == "rejected":
@@ -173,7 +176,11 @@ def update_order_status(db: Session, order_id: int, status: str, reason: str = N
 
     db.commit()
     db.refresh(order)
-    return order
+
+    # ✅ Add admin name to return (only temporary for response purpose)
+    order_data = order.__dict__
+    order_data["admin_name"] = current_user.full_name
+    return order_data
 
 
 # ✅ CANCEL ORDER FUNCTION (NEW)

@@ -20,11 +20,11 @@ def get_db():
     finally:
         db.close()
 
-# ✅ View all orders (with user info)
+# ✅ View all orders 
 @router.get("/orders", response_model=list[OrderResponse])
 def view_all_orders(
     db: Session = Depends(get_db),
-    current_user: User = Depends(role_checker(["admin", "superadmin"]))
+    current_user: User = Depends(role_checker(["admin"]))
 ):
     return (
         db.query(Order)
@@ -33,13 +33,13 @@ def view_all_orders(
         .all()
     )
 
-# ✅ Update order status (approved/rejected) using JSON body
+# ✅ Update order status 
 @router.put("/admin/orders/{order_id}/status")
 def update_order_status_with_body(
     order_id: int,
     payload: OrderStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(role_checker(["admin", "superadmin"]))
+    current_user: User = Depends(role_checker(["admin"]))
 ):
     # ❗ If rejected but no reason → error
     if payload.new_status == "rejected" and not payload.reason:
@@ -50,8 +50,8 @@ def update_order_status_with_body(
         order_id=order_id,
         status=payload.new_status,
         reason=payload.reason,
-        current_user=current_user
-    )
+        current_user=current_user,
+        )
 
 
 # ✅ Admin Profile

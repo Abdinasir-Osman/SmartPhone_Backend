@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from app.database import get_db
 from app.schemas.order import OrderBulkCreate, OrderCreate, OrderResponse
 from app.utils.token import get_current_user, role_checker
 from app.models.order import Order
+from app.models.user import User         # ✅ Add this import
 from app.schemas.user import UserOut
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -20,19 +22,18 @@ class StatusUpdatePayload(BaseModel):
 @router.put("/{order_id}/status")
 def update_status(
          order_id: int,
-         payload: StatusUpdatePayload,  # { "status": "cancelled", "reason": "..." }
+         payload: StatusUpdatePayload,
          db: Session = Depends(get_db),
-         current_user: UserOut = Depends(role_checker(["user", "admin", "superadmin"]))
+         current_user: UserOut = Depends(role_checker(["user", "admin"]))
      ):
-         # Hubi in user-ku leeyahay order-ka
          order = db.query(Order).filter(Order.id == order_id, Order.user_id == current_user.id).first()
          if not order:
              raise HTTPException(status_code=403, detail="You can only cancel your own orders.")
-         # Kaliya ogolow status "cancelled" ama "deleted"
          if payload.status not in ["cancelled", "deleted"]:
              raise HTTPException(status_code=400, detail="Invalid status for user.")
          order.status = payload.status
          order.reason = payload.reason
+         order.admin_action_time = datetime.utcnow()
          db.commit()
          return {"message": "Order updated successfully"}
 
@@ -42,7 +43,13 @@ def get_all_orders(
     db: Session = Depends(get_db),
     current_admin: UserOut = Depends(role_checker(["admin", "superadmin"]))
 ):
-    return db.query(Order).all()
+    orders = db.query(Order).all()
+    for order in orders:
+        if order.admin_id:
+            admin = db.query(User).filter(User.id == order.admin_id).first()
+            if admin:
+                setattr(order, "admin_name", admin.full_name)
+    return orders
 
 # ✅ User: View My Orders
 @router.get("/my-orders", response_model=List[OrderResponse])
@@ -50,7 +57,13 @@ def get_my_orders(
     db: Session = Depends(get_db),
     current_user: UserOut = Depends(get_current_user)
 ):
-    return db.query(Order).filter(Order.user_id == current_user.id).all()
+    orders = db.query(Order).filter(Order.user_id == current_user.id).all()
+    for order in orders:
+        if order.admin_id:
+            admin = db.query(User).filter(User.id == order.admin_id).first()
+            if admin:
+                setattr(order, "admin_name", admin.full_name)
+    return orders
 
 # ✅ User: Filter My Orders by Status
 @router.get("/my-orders/{status}", response_model=List[OrderResponse])
@@ -62,12 +75,18 @@ def get_my_orders_by_status(
     allowed = ["pending", "approved", "rejected"]
     if status not in allowed:
         raise HTTPException(status_code=400, detail="Invalid status filter")
-    return db.query(Order).filter(
+    orders = db.query(Order).filter(
         Order.user_id == current_user.id,
         Order.status == status
     ).all()
+    for order in orders:
+        if order.admin_id:
+            admin = db.query(User).filter(User.id == order.admin_id).first()
+            if admin:
+                setattr(order, "admin_name", admin.full_name)
+    return orders
 
-# ✅ PLACE SINGLE ORDER (uses controller logic)
+# ✅ PLACE SINGLE ORDER
 @router.post("/", response_model=OrderResponse)
 def place_single_order(
     data: OrderCreate,
@@ -76,7 +95,7 @@ def place_single_order(
 ):
     return order_controller.create_single_order(data, db, current_user.id)
 
-# ✅ PLACE BULK ORDER (uses controller logic)
+# ✅ PLACE BULK ORDER
 @router.post("/bulk", response_model=OrderResponse)
 def place_bulk_order(
     data: OrderBulkCreate,

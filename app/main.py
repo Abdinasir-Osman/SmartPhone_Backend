@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from fastapi.staticfiles import StaticFiles
+import os
+
 from app.controllers import payment_controller
 from app.test_db import test_connection
 from app.models import order
@@ -10,6 +12,8 @@ from app.routes import auth, superadmin, admin, recommend, order
 from app.controllers.auth_controller import create_super_admin_if_not_exists
 from app.database import get_db
 from app.routes.notification import router as notification_router
+from app.routes.report_router import router as report_router
+
 
 load_dotenv()
 
@@ -23,24 +27,22 @@ tags_metadata = [
 app = FastAPI(title="Smartphone Recommendation API", openapi_tags=tags_metadata)
 
 # ✅ Step 2: CORS Middleware
-from fastapi.middleware.cors import CORSMiddleware
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        "http://10.177.189.34:5173", 
         "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://10.185.98.34:5173",   # IP-ga PC-gaaga
-        "http://10.0.2.2:5173",        # Android emulator
-        "http://localhost:19001",      # Expo web
-        "http://10.184.186.34:19006",  # Expo web dev
-        "exp://10.184.186.34:19000",   # Expo Go mobile
+        "http://110.177.189.34:5173",
+        "http://10.177.189.34:5173",
+        "http://10.177.189.34:5173",
+        "http://localhost:19001",
+        "http://10.76.81.34:19006",
+        "exp://10.76.81.34:19000",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 # ✅ Step 3: DB Tables
 Base.metadata.create_all(bind=engine)
@@ -53,9 +55,14 @@ app.include_router(recommend.router)
 app.include_router(order.router)
 app.include_router(payment_controller.router)
 app.include_router(notification_router)
+app.include_router(report_router)
 
-# ✅ Step 4.1: Static files (uploads)
+# ✅ Step 4.1: Static files for uploads
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
+# ✅ Step 4.2: Static files for reports
+os.makedirs("static/reports", exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ✅ Step 5: DB Connection Test
 test_connection()

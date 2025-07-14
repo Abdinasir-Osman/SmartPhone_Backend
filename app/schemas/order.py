@@ -41,6 +41,8 @@ class OrderResponse(BaseModel):
     address: str
     reason: Optional[str] = None
     created_at: datetime
+    admin_name: Optional[str] = None 
+
 
     class Config:
         from_attributes = True
@@ -82,3 +84,4 @@ class OrderOut(BaseModel):
 class OrderStatusUpdate(BaseModel):
     new_status: str
     reason: Optional[str] = None 
+    admin_action_time: datetime = None

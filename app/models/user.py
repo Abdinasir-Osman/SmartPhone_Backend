@@ -16,5 +16,8 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())  
     profile_image = Column(String(255), nullable=True) 
     
-    # ✅ Relationship to orders
-    orders = relationship("Order", back_populates="user")
+     # ✅ Relationship: orders placed by this user
+    orders = relationship("Order", back_populates="user", foreign_keys="[Order.user_id]")
+
+    # ✅ Relationship: orders approved/rejected by this admin
+    approved_orders = relationship("Order", back_populates="admin", foreign_keys="[Order.admin_id]")
