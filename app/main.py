@@ -30,6 +30,7 @@ app = FastAPI(title="Smartphone Recommendation API", openapi_tags=tags_metadata)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        "http://10.177.189.252:5173",
         "http://10.177.189.34:5173", 
         "http://localhost:5173",
         "http://110.177.189.34:5173",

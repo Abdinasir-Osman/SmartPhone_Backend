@@ -49,16 +49,24 @@ def login_user(db: Session, login_data: UserLogin):
     user = db.query(User).filter(User.email == login_data.email).first()
     if not user:
         raise HTTPException(status_code=404, detail="Invalid credentials")
+
     if not Hash.verify(login_data.password, user.password):
         raise HTTPException(status_code=403, detail="Incorrect password")
 
+    if user.status != "active":
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is not active. Please contact support."
+        )
+
     access_token = create_access_token(data={"sub": user.email, "role": user.role})
     return {
-        "token": access_token,        # ✅ frontend expects "token" not access_token
+        "token": access_token,       
         "role": user.role,
         "email": user.email,
         "full_name": user.full_name
     }
+
 
 
 # ✅ Auto-create Superadmin
