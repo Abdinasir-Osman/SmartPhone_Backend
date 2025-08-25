@@ -1,20 +1,29 @@
 import pandas as pd
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine
 from app.models.phone import Phone
-from app.database import SessionLocal
+import os
+from dotenv import load_dotenv
 
-# ✅ Load cleaned dataset
-df = pd.read_csv(r"C:\Users\SCRPC\Desktop\ML\CBF\CBF_Cleaned.csv")
+# ✅ Load environment variables
+load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL")
 
-# ✅ Database session
-db: Session = SessionLocal()
+# ✅ Load hybrid dataset (CSV)
+CSV_PATH = r"C:\Users\SCRPC\Desktop\RS\Cleaned_Hybrid_Dataset.csv"
+df = pd.read_csv(CSV_PATH)
+
+# ✅ Database session using env DATABASE_URL
+engine = create_engine(DATABASE_URL)
+SessionLocal = sessionmaker(bind=engine)
+db = SessionLocal()
 
 inserted = 0
 
 try:
     for _, row in df.iterrows():
-        model_name = row["Model"].strip()
-        brand = row["Brand"].strip()
+        model_name = str(row["Model"]).strip()
+        brand = str(row["Brand"]).strip()
         phone_id = f"{brand}_{model_name}".replace(" ", "_")
 
         # ✅ Hubi haddii uu horey ugu jiro
@@ -25,10 +34,10 @@ try:
             db.commit()
             inserted += 1
 
-    print(f"✅ {inserted} new phones inserted successfully.")
+    print(f"✅ {inserted} new phones inserted successfully from hybrid dataset.")
 
 except Exception as e:
     print("❌ Error seeding phones:", e)
 
 finally:
-    db.close()
+    db.close() 

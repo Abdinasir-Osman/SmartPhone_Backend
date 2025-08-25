@@ -11,7 +11,6 @@ router = APIRouter(prefix="/payment", tags=["Payment"])
 
 API_URL = "https://api.waafipay.net/asm"
 
-
 @router.post("/checkout")
 async def process_payment(
     account_no: str = Query(..., description="Payer Account Number"),
@@ -46,8 +45,15 @@ async def process_payment(
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             response = await client.post(API_URL, json=payload)
-            response.raise_for_status()  # optional: raise for bad HTTP codes
-            return response.json()
+            response.raise_for_status()
+            data = response.json()
+
+            # Hubi in payment-ku uu SUCCESS yahay
+            status = data.get("responseMsg", "").lower()
+            if "success" in status:
+                return {"success": True, "message": "Payment successful", "data": data}
+            else:
+                return {"success": False, "message": "Payment not completed", "data": data}
 
     except httpx.ReadTimeout:
         return {

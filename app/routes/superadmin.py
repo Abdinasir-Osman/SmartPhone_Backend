@@ -2,7 +2,7 @@ import datetime
 import csv
 import io
 import os
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, Body
 from pydantic import EmailStr
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc
@@ -11,9 +11,10 @@ from app.database import SessionLocal
 from app.models.user import User
 from app.models.order import Order
 from app.models.phone import Phone
-from app.schemas.user import AdminCreateUser, UserCreate, UserResponse, UserOut
+from app.schemas.user import AdminCreateUser, UserCreate, UserResponse, UserOut, ToggleStatusRequest, ToggleStatusResponse
 from app.utils.token import role_checker
 from app.utils.hashing import Hash
+from app.utils.csv_export import send_email
 
 router = APIRouter(prefix="/super", tags=["Super Admin"])
 
@@ -71,22 +72,41 @@ def export_users_csv(
     return response
 
 # ✅ Toggle Status
-@router.patch("/toggle-status/{user_id}")
+@router.patch("/toggle-status/{user_id}", response_model=ToggleStatusResponse)
 def toggle_user_status(
     user_id: int,
+    payload: ToggleStatusRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(role_checker(["superadmin"]))
 ):
+    reason = payload.reason
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    user.status = "inactive" if user.status == "active" else "active"
+    if user.status == "active":
+        if not reason or not reason.strip():
+            raise HTTPException(status_code=400, detail="Reason is required when deactivating a user.")
+        user.status = "inactive"
+        user.inactive_reason = reason
+        # Send email notification to user
+        if user.email:
+            subject = "Your account has been deactivated"
+            body = f"Dear {user.full_name},\n\nYour account has been deactivated for the following reason: {reason or 'No reason provided.'}.\nIf you believe this is a mistake or want to appeal, please contact support or use the appeal form in your account.\n\nThank you."
+            send_email(user.email, subject, body)
+    else:
+        user.status = "active"
+        user.inactive_reason = None
     db.commit()
-    return {"success": True, "message": f"{user.full_name}'s status changed to {user.status}"}
+    return ToggleStatusResponse(
+        success=True,
+        message=f"{user.full_name}'s status changed to {user.status}",
+        status=user.status,
+        inactive_reason=user.inactive_reason
+    )
 
 # ✅ Create Admin or SuperAdmin
-@router.post("/create-user", response_model=UserResponse)
-def create_admin_or_superadmin(
+@router.post("/add-user", response_model=UserResponse)
+def add_user(
     full_name: str = Form(...),
     email: EmailStr = Form(...),
     password: str = Form(...),
@@ -117,20 +137,28 @@ def create_admin_or_superadmin(
     with open(f".{file_location}", "wb") as f:
         f.write(profile_image.file.read())
 
-    # ✅ Create new user
+    # ✅ Create new user (all roles inactive, otp_verified=False)
+    from app.routes.auth import generate_otp, send_otp_email
+    from datetime import datetime, timedelta
     new_user = User(
         full_name=full_name,
         email=email,
         password=Hash.make(password),
         role=role,
-        status="active",
+        status="inactive",
+        otp_verified=False,
         phone=phone,
         profile_image=file_location
     )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-
+    # OTP flow
+    otp = generate_otp()
+    new_user.reset_token = otp
+    new_user.reset_token_expiry = datetime.utcnow() + timedelta(minutes=5)
+    db.commit()
+    send_otp_email(email, otp)
     return new_user
 
 
@@ -144,7 +172,7 @@ def delete_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.role not in ["user","admin", "superadmin"]:
+    if user.role not in ["user","admin"]:
         raise HTTPException(status_code=403, detail="Only Admin or SuperAdmin can be deleted")
 
     db.delete(user)
@@ -217,3 +245,20 @@ def top_phones(
         .all()
     )
     return [{"model_name": model, "orders": count} for model, count in results]
+
+# ✅ Get User Profile (with inactive_reason if inactive)
+@router.get("/user/{user_id}")
+def get_user_profile(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(role_checker(["superadmin", "admin"]))):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    response = {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "status": user.status
+    }
+    if user.status == "inactive":
+        response["inactive_reason"] = user.inactive_reason
+    return response

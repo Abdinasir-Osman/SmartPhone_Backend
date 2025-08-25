@@ -1,149 +1,228 @@
 from fastapi import APIRouter, Query
 from fuzzywuzzy import process
-from app.utils.cbf_loader import load_cbf_data
+from rapidfuzz import process
 from app.schemas.recommend_schemas import PhoneOut
+from app.utils.hybrid_loader import cbf_similarity_weighted, models_df, svd_model, normalize_price
+import numpy as np
 import random
-
-# ✅ Load CBF model data
-df_features, df_images, similarity_matrix = load_cbf_data()
 
 router = APIRouter(prefix="/recommend", tags=["Recommendation"])
 
-# ✅ Helper: Format phone recommendation message
+# Helper: formatted message
 def format_message(phone: dict, score: float = None) -> str:
-    message = (
+    price_usd = normalize_price(phone)
+    rating_val = round(float(phone.get('Rating', 0)), 2)
+    msg = (
         f"\n Waxaan kuu haynaa xulashada ugu fiican!"
-        f"\n Nooca: {phone.get('Brand', '')}"
+        f"\n Brand: {phone.get('Brand', '')}"
         f"\n Model: {phone.get('Model', '')}"
-        f"\n Xasuusta: {phone.get('Memory', '')}"
-        f"\n Kaydinta: {phone.get('Storage', '')}"
-        f"\n Qiimaha: ${phone.get('Selling Price', 0)}"
+        f"\n RAM: {phone.get('Memory', '')}"
+        f"\n Storage: {phone.get('Storage', '')}"
+        f"\n Rating: {rating_val}"
+        f"\n Price: ${price_usd}"
     )
     if score is not None:
-        message += f"\n✅ Isku ekaanshaha: {round(score, 4)}"
-    return message
+        msg += f"\n✅ Isku ekaanshaha: {round(score, 3)}"
+    return msg
 
-# ✅ GET: All Phones (random, unique, valid images)
+def get_phone_index_by_model(model_name, models_df):
+    all_models = models_df["Model"].str.lower().str.strip().tolist()
+    model_lower = model_name.strip().lower()
+    matched_model, score, _ = process.extractOne(model_lower, all_models)
+    if score < 70:
+        return None
+    indices = models_df[models_df["Model"].str.lower().str.strip() == matched_model].index
+    if len(indices) == 0:
+        return None
+    return indices[0]
+
+# --- Endpoint: 25 random phones (new arrivals)
 @router.get("/phones", response_model=list[PhoneOut])
 def get_all_phones(limit: int = 25):
-    phones = []
     try:
-        df_features["model_lower"] = df_features["Model"].str.lower().str.strip()
-        df_images["model_lower"] = df_images["Model"].str.lower().str.strip()
-
-        merged = df_features.merge(
-            df_images[["model_lower", "Image_URL"]],
-            on="model_lower", how="left"
-        )
-
-        merged = merged[merged["Image_URL"].notnull()]
-        merged = merged[~merged["Image_URL"].astype(str).str.lower().isin(
+        df = models_df.copy()
+        df = df.dropna(subset=["Image_URL"])
+        df = df[~df["Image_URL"].astype(str).str.lower().isin(
             ["", "nan", "none", "placeholder", "logo", "?"]
         )]
-        merged = merged.drop_duplicates(subset="model_lower", keep="first")
+        sample = df.sample(n=min(limit, len(df)), random_state=random.randint(1, 9999))
 
-        sample = merged.sample(n=min(limit, len(merged)), random_state=random.randint(1, 9999))
-
+        phones = []
         for _, row in sample.iterrows():
+            price_usd = normalize_price(row)
+            rating_val = round(float(row.get("Rating", 0)), 2)
             phones.append({
                 "Brand": row.get("Brand", ""),
                 "Model": row.get("Model", ""),
                 "RAM": str(row.get("Memory", "")),
                 "Storage": str(row.get("Storage", "")),
-                "Rating": float(row.get("Rating", 0)),
-                "Price": float(row.get("Selling Price", 0)),   # ✅ Sax column
+                "Rating": rating_val,
+                "Price": price_usd,
                 "Image_URL": row.get("Image_URL", ""),
                 "similarity": None,
                 "formatted_message": format_message(row)
             })
-
+        return phones
     except Exception as e:
-        print("❌ Error in get_all_phones:", str(e))
-    return phones
+        print("❌ Error in /phones:", e)
+        return []
 
-# ✅ GET: Recommendations by Model
-@router.get("/card", response_model=list[PhoneOut])
-def get_recommendations_card_api(model: str = Query(..., description="Phone model name"), top_n: int = 5):
-    return get_recommendations(model, top_n)
-
-# ✅ Recommendation Logic
-def get_recommendations(model_name: str, top_n: int = 5):
+# --- Endpoint: Recommendations (CBF only)
+@router.get("/card", response_model=list)
+def get_recommendations_card(model: str = Query(..., description="Phone model"), top_n: int = 6):
     try:
-        model_name = model_name.lower().strip()
-        df_features["model_lower"] = df_features["Model"].str.lower().str.strip()
-        df_images["model_lower"] = df_images["Model"].str.lower().str.strip()
-
-        all_models = df_features["model_lower"].unique().tolist()
-        matched_model, score = process.extractOne(model_name, all_models)
-
+        model_lower = model.lower().strip()
+        all_models = models_df["Model"].str.lower().str.strip().tolist()
+        result = process.extractOne(model_lower, all_models)
+        if result is None:
+            return []
+        matched_model = result[0]
+        score = result[1]
         if score < 70:
             return []
-
-        index = df_features[df_features["model_lower"] == matched_model].index[0]
-        scores = list(enumerate(similarity_matrix[index]))
+        indices = models_df[models_df["Model"].str.lower().str.strip() == matched_model].index
+        if len(indices) == 0:
+            return []
+        index = indices[0]
+        scores = list(enumerate(cbf_similarity_weighted[index]))
         scores = sorted(scores, key=lambda x: x[1], reverse=True)
 
-        recommendations = []
-        added_models = set()
-
-        for i, score in scores:
-            phone = df_features.iloc[i].copy()
-            model_lower = phone.get("Model", "").lower().strip()
-
-            if model_lower in added_models:
+        recs, seen = [], set()
+        for idx, sim in scores:
+            phone = models_df.iloc[idx]
+            mdl = phone.get("Model", "").lower().strip()
+            if mdl in seen:
                 continue
 
-            image_row = df_images[df_images["model_lower"] == model_lower]
-            image_url = image_row["Image_URL"].values[0] if not image_row.empty else ""
-            if not isinstance(image_url, str) or image_url.strip().lower() in ["", "nan", "none", "placeholder", "logo", "?"]:
+            img = phone.get("Image_URL", "")
+            if not isinstance(img, str) or img.strip().lower() in ["", "nan", "none", "placeholder", "logo", "?"]:
                 continue
 
-            recommendations.append({
+            price_usd = normalize_price(phone)
+            rating_val = round(float(phone.get("Rating", 0)), 2)
+
+            recs.append({
                 "Brand": phone.get("Brand", ""),
                 "Model": phone.get("Model", ""),
                 "RAM": str(phone.get("Memory", "")),
                 "Storage": str(phone.get("Storage", "")),
-                "Rating": float(phone.get("Rating", 0)),
-                "Price": float(phone.get("Selling Price", 0)),   # ✅ Sax column
-                "Image_URL": image_url,
-                "similarity": round(score, 4),
-                "formatted_message": format_message(phone, score)
+                "Rating": rating_val,
+                "Price": price_usd,
+                "Image_URL": img,
+                "similarity": round(sim, 4),
+                "formatted_message": format_message(phone, sim)
             })
-
-            added_models.add(model_lower)
-            if len(recommendations) >= top_n:
+            seen.add(mdl)
+            if len(recs) >= top_n:
                 break
-
-        return recommendations
-
+        return recs
     except Exception as e:
-        print("❌ Error in get_recommendations:", str(e))
+        print("❌ Error in /card:", e)
         return []
 
-# ✅ GET: Single Phone Details by Model
+# --- Endpoint: Single phone details
 @router.get("/one", response_model=PhoneOut)
-def get_phone_details(model: str = Query(..., description="Phone model name")):
+def get_phone_details(model: str = Query(..., description="Phone model")):
     try:
         model_lower = model.lower().strip()
-        df_features["model_lower"] = df_features["Model"].str.lower().str.strip()
-        df_images["model_lower"] = df_images["Model"].str.lower().str.strip()
+        df = models_df.copy()
+        df["model_lower"] = df["Model"].str.lower().str.strip()
 
-        row = df_features[df_features["model_lower"] == model_lower].iloc[0]
-        image_row = df_images[df_images["model_lower"] == model_lower]
-        image_url = image_row["Image_URL"].values[0] if not image_row.empty else ""
+        if model_lower not in df["model_lower"].values:
+            return {}
 
+        row = df[df["model_lower"] == model_lower].iloc[0]
+        price_usd = normalize_price(row)
+        rating_val = round(float(row.get("Rating", 0)), 2)
         return {
             "Brand": row.get("Brand", ""),
             "Model": row.get("Model", ""),
             "RAM": str(row.get("Memory", "")),
             "Storage": str(row.get("Storage", "")),
-            "Rating": float(row.get("Rating", 0)),
-            "Price": float(row.get("Selling Price", 0)),   # ✅ Sax column
-            "Image_URL": image_url,
+            "Rating": rating_val,
+            "Price": price_usd,
+            "Image_URL": row.get("Image_URL", ""),
             "similarity": None,
             "formatted_message": format_message(row)
         }
-
     except Exception as e:
-        print("❌ Error in get_phone_details:", str(e))
+        print("❌ Error in /one:", e)
         return {}
+
+# --- Endpoint: Hybrid recommendations (CBF 95%, CF 5%) ---
+@router.get("/likeYou", response_model=list[PhoneOut])
+def get_like_you():
+    """
+    Hybrid recommendations (95% CBF, 5% CF) with max 2 per brand.
+    Always returns 6 random fresh recommendations.
+    """
+    try:
+        user_id = 4300
+        phone_index = 90
+        top_n, cbf_w, cf_w, max_brand = 6, 0.95, 0.05, 2
+
+        matrix_len = cbf_similarity_weighted.shape[0]
+        df_aligned = models_df.iloc[:matrix_len].reset_index(drop=True)
+
+        if phone_index < 0 or phone_index >= matrix_len:
+            phone_index = 0
+
+        cbf_scores = cbf_similarity_weighted[phone_index]
+
+        cf_scores = []
+        for _, phone in df_aligned.iterrows():
+            try:
+                pred = svd_model.predict(user_id, phone['Phone_ID']).est
+            except:
+                pred = 0.0
+            cf_scores.append(pred)
+        cf_scores = np.array(cf_scores)
+
+        cbf_scores = (cbf_scores - cbf_scores.min()) / (cbf_scores.max() - cbf_scores.min() + 1e-9)
+        cf_scores = (cf_scores - cf_scores.min()) / (cf_scores.max() - cf_scores.min() + 1e-9)
+
+        hybrid_scores = cbf_w * cbf_scores + cf_w * cf_scores
+        ranked_indices = np.argsort(-hybrid_scores)
+        np.random.shuffle(ranked_indices)  # random results
+
+        recs, brands, seen = [], {}, set()
+        for idx in ranked_indices:
+            phone = df_aligned.iloc[idx]
+            brand, model = phone['Brand'], phone['Model']
+
+            if model in seen:
+                continue
+            if brands.get(brand, 0) >= max_brand:
+                continue
+
+            price_val = normalize_price(phone)
+            score_val = round(float(hybrid_scores[idx]), 3)
+            rating_val = round(float(phone.get('Rating', 0)), 2)
+
+            recs.append({
+                "Brand": brand,
+                "Model": model,
+                "RAM": str(phone['Memory']),
+                "Storage": str(phone['Storage']),
+                "Rating": rating_val,
+                "Price": price_val,
+                "Image_URL": str(phone['Image_URL']),
+                "Hybrid_Score": score_val,
+                "similarity": score_val,
+                "formatted_message": (
+                    f"Waxaan kuu haynaa xulashada ugu fiican!\n"
+                    f"Brand: {brand}\nModel: {model}\n"
+                    f"RAM: {phone['Memory']}GB\nStorage: {phone['Storage']}GB\n"
+                    f"Qiimaha: ${price_val}\nHybrid Score: {score_val}"
+                )
+            })
+            seen.add(model)
+            brands[brand] = brands.get(brand, 0) + 1
+
+            if len(recs) >= top_n:
+                break
+
+        return recs
+    except Exception as e:
+        print("❌ Error in /likeYou:", e)
+        return []

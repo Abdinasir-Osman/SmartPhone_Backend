@@ -2,36 +2,48 @@ from typing import List, Optional
 from pydantic import BaseModel, EmailStr
 from datetime import datetime
 
-# ✅ Single item for bulk order
+# ---- Item detail for bulk order ----
 class OrderItemIn(BaseModel):
-    phone_id: int
+    phone_id: Optional[int] = None
+    model_name: str
     quantity: int
 
-# ✅ Bulk order payload (for cart)
+class OrderItemOut(BaseModel):
+    phone_id: Optional[int] = None
+    model_name: str
+    price: float
+    quantity: int
+
+    class Config:
+        from_attributes = True
+
+
+# ---- Bulk order payload ----
 class OrderBulkCreate(BaseModel):
     full_name: str
     email: EmailStr
-    phone: str   # correct for bulk
+    phone: str
     address: str
-    total_price: float
+    total_price: Optional[float] = 0.0
     items: List[OrderItemIn]
 
-# ✅ Single order for direct one phone (✅ FIXED)
+
+# ---- Single order payload ----
 class OrderCreate(BaseModel):
+    phone_id: Optional[int] = None
     model_name: str
     quantity: int
     full_name: str
     email: EmailStr
-    phone_No: str   # correct for single order
+    phone_No: str
     address: str
-   
 
 
-# ✅ Single order response
+# ---- Response model (single & bulk) ----
 class OrderResponse(BaseModel):
     id: int
     user_id: Optional[int] = None
-    phone_id: Optional[int] = None  # ✅ add for clarity
+    phone_id: Optional[int] = None
     model_name: Optional[str] = None
     quantity: Optional[int] = None
     status: str
@@ -39,22 +51,25 @@ class OrderResponse(BaseModel):
     email: EmailStr
     phone_No: str
     address: str
+    total_price: float
     reason: Optional[str] = None
     created_at: datetime
-    admin_name: Optional[str] = None 
-
+    admin_name: Optional[str] = None
+    order_items: List[OrderItemOut] = []
 
     class Config:
         from_attributes = True
 
-# ✅ Order summary for dashboard
+
+# ---- Dashboard summary ----
 class OrderSummary(BaseModel):
     total: int
     pending: int
     approved: int
     rejected: int
 
-# ✅ Chart format
+
+# ---- Chart format ----
 class OrderActivityResponse(BaseModel):
     date: str
     orders: int
@@ -62,11 +77,12 @@ class OrderActivityResponse(BaseModel):
     class Config:
         from_attributes = True
 
-# ✅ Output list format
+
+# ---- Output list format ----
 class OrderOut(BaseModel):
     id: int
     user_id: Optional[int] = None
-    phone_id: Optional[int] = None  # ✅ add for clarity
+    phone_id: Optional[int] = None
     model_name: Optional[str] = None
     full_name: str
     email: EmailStr
@@ -74,14 +90,17 @@ class OrderOut(BaseModel):
     address: str
     quantity: Optional[int] = None
     status: str
+    total_price: float
     reason: Optional[str] = None
     created_at: datetime
+    order_items: List[OrderItemOut] = []
 
     class Config:
         from_attributes = True
 
-# ✅ Order status update
+
+# ---- Order status update ----
 class OrderStatusUpdate(BaseModel):
     new_status: str
-    reason: Optional[str] = None 
-    admin_action_time: datetime = None
+    reason: Optional[str] = None
+    admin_action_time: Optional[datetime] = None

@@ -1,3 +1,4 @@
+from app.models.order_item import OrderItem  # ← Import sax ah
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Float
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship

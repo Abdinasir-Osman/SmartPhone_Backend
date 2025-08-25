@@ -13,6 +13,9 @@ from app.controllers.auth_controller import create_super_admin_if_not_exists
 from app.database import get_db
 from app.routes.notification import router as notification_router
 from app.routes.report_router import router as report_router
+from app.routes import auth, superadmin, admin, recommend, order, message
+
+
 
 
 load_dotenv()
@@ -30,15 +33,14 @@ app = FastAPI(title="Smartphone Recommendation API", openapi_tags=tags_metadata)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://10.177.189.252:5173",
-        "http://10.177.189.34:5173", 
+        "http://10.0.2.2",
+        "http://10.0.2.2:8000",
+        "http://10.0.2.2:3000",
+        "http://10.0.2.2:*",
         "http://localhost:5173",
-        "http://110.177.189.34:5173",
-        "http://10.177.189.34:5173",
-        "http://10.177.189.34:5173",
-        "http://localhost:19001",
-        "http://10.76.81.34:19006",
-        "exp://10.76.81.34:19000",
+        "http://localhost:3000",
+        "http://localhost:*",
+        "http://http://localhost:5043",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -57,6 +59,10 @@ app.include_router(order.router)
 app.include_router(payment_controller.router)
 app.include_router(notification_router)
 app.include_router(report_router)
+app.include_router(message.router)
+
+# ✅ Step 4.0: Ensure messages folder exists
+os.makedirs("uploads/messages", exist_ok=True)
 
 # ✅ Step 4.1: Static files for uploads
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")

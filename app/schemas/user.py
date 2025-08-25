@@ -77,11 +77,24 @@ class UserResponse(BaseModel):
         from_attributes=True
     )
 
-# ✅ Change Password Schema
+
+from pydantic import BaseModel, EmailStr
+
 class ChangePassword(BaseModel):
+    email: EmailStr
     old_password: str
     new_password: str
+
+
+# ✅ Change Password Schema
+class PasswordResetRequest(BaseModel):
+    email: str
+    otp: str
+    new_password: str
     confirm_password: str
+class Config:
+    from_attributes = True
+
 
 # ✅ Update Profile Schema
 class UpdateProfile(BaseModel):
@@ -89,3 +102,35 @@ class UpdateProfile(BaseModel):
     email: Optional[EmailStr] = None
     phone: Optional[str] = None
     profile_image: Optional[str] = None
+
+class UserAppealRequest(BaseModel):
+    message: str
+    email: EmailStr | None = None
+
+class ToggleStatusRequest(BaseModel):
+    reason: str | None = None
+
+class ToggleStatusResponse(BaseModel):
+    success: bool
+    message: str
+    status: str
+    inactive_reason: str | None = None
+
+class OTPVerifyRequest(BaseModel):
+    email: str
+    otp: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user_id: int
+    email: EmailStr
+    role: str
+
+class MessageResponse(BaseModel):
+    message: str
+    email: str
+    
+class EmailRequest(BaseModel):
+    email: str

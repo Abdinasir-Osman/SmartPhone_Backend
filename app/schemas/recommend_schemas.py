@@ -10,7 +10,8 @@ class PhoneOut(BaseModel):
     Price: float
     Image_URL: str
     similarity: Optional[float] = None
-    formatted_message: Optional[str] = None  # ✅ Xalka muhiimka ah
+    Hybrid_Score: Optional[float] = None
+    formatted_message: Optional[str] = None
 
     class Config:
         from_attributes = True

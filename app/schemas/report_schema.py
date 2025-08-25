@@ -7,7 +7,7 @@ class AdminReportOut(BaseModel):
     admin_id: int
     admin_name: str
     order_id: int
-    model_name: str 
+    model_name:  Optional[str] = None 
     status: str
     reason: Optional[str]
     admin_action_time: datetime

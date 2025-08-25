@@ -8,6 +8,7 @@ from app.utils.token import get_current_user, role_checker
 from app.models.user import User
 from app.models.order import Order
 from app.schemas.user import UserOut
+from app.schemas.order import OrderOut
 from app.controllers.order_controller import update_order_status
 
 router = APIRouter(prefix="/admin", tags=["Admin and Super Admin"])
@@ -21,11 +22,13 @@ def get_db():
         db.close()
 
 # ✅ View all orders 
-@router.get("/orders", response_model=list[OrderResponse])
+@router.get("/admin/orders", response_model=list[OrderOut])
 def view_all_orders(
     db: Session = Depends(get_db),
-    current_user: User = Depends(role_checker(["admin"]))
+    user = Depends(get_current_user)
 ):
+    if user.role not in ["admin", "superadmin"]:
+        raise HTTPException(status_code=403, detail="Access denied")
     return (
         db.query(Order)
         .options(joinedload(Order.user))
@@ -55,14 +58,11 @@ def update_order_status_with_body(
 
 
 # ✅ Admin Profile
-@router.get("/profile")
-def get_admin_profile(current_user: User = Depends(role_checker(["admin", "superadmin"]))):
-    return {
-        "id": current_user.id,
-        "full_name": current_user.full_name,
-        "email": current_user.email,
-        "role": current_user.role
-    }
+@router.get("/admin/profile", response_model=UserOut)
+def get_admin_profile(user=Depends(get_current_user)):
+    if user.role not in ["admin", "superadmin"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return user
 
 # ✅ Orders Summary
 @router.get("/orders/summary")
@@ -75,6 +75,7 @@ def order_summary(
         "pending": db.query(Order).filter(Order.status == "pending").count(),
         "approved": db.query(Order).filter(Order.status == "approved").count(),
         "rejected": db.query(Order).filter(Order.status == "rejected").count(),
+        "cancelled": db.query(Order).filter(Order.status == "cancelled").count(),
     }
 
 # ✅ Orders Chart (Last 7 Days)
